@@ -33,6 +33,7 @@ package gov.nasa.pds.objectAccess;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 import java.io.File;
@@ -68,6 +69,48 @@ public class ByteWiseFileAccessorTest {
       assertNotNull(bytes);
       assertEquals(bytes, expected);
     } catch (Exception e) {
+    }
+  }
+
+  @Test
+  public void testReusesFixedRecordBufferAndPreservesPublicOwnership() throws Exception {
+    Path table = Files.createTempFile("bytewise-fixed-record-", ".dat");
+    try {
+      byte[] first = {1, 2, 3, 4};
+      byte[] second = {5, 6, 7, 8};
+      Files.write(table, new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
+      try (ByteWiseFileAccessor accessor = new ByteWiseFileAccessor(table.toFile(), 0, 4, 2)) {
+        byte[] buffer = new byte[4];
+        byte[] owned = accessor.readRecordBytes(1, 0, 4);
+        assertSame(accessor.readFixedRecordInto(1, buffer), buffer);
+        assertEquals(buffer, first);
+        assertSame(accessor.readFixedRecordInto(2, buffer), buffer);
+        assertEquals(buffer, second);
+        assertEquals(owned, first);
+        owned[0] = 99;
+        assertEquals(accessor.readRecordBytes(1, 0, 4), first);
+        assertEquals(accessor.readRecordBytes(2, 2, 4), new byte[] {7, 8, 0, 0});
+      }
+    } finally {
+      Files.deleteIfExists(table);
+    }
+  }
+
+  @Test
+  public void testReusableBufferDoesNotRetainBytesFromMissingMapping() throws Exception {
+    Path table = Files.createTempFile("bytewise-short-last-record-", ".dat");
+    try {
+      Files.write(table, new byte[] {1, 2, 3, 4, 5, 6});
+      try (ByteWiseFileAccessor accessor = new ByteWiseFileAccessor(table.toFile(), 0, 4, 0)) {
+        byte[] buffer = new byte[4];
+        accessor.readFixedRecordInto(1, buffer);
+        assertEquals(buffer, new byte[] {1, 2, 3, 4});
+        assertSame(accessor.readFixedRecordInto(2, buffer), buffer);
+        assertEquals(buffer, new byte[4]);
+        assertEquals(accessor.readRecordBytes(2, 0, 4), new byte[4]);
+      }
+    } finally {
+      Files.deleteIfExists(table);
     }
   }
 
