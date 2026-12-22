@@ -21,7 +21,7 @@ import gov.nasa.pds.label.object.TableRecord;
  * {@code accessor.curPosition} ahead of what has been logically consumed. Do not interleave
  * {@code readNextLine()} calls with direct accessor methods ({@code readByte()}, {@code mark()},
  * {@code reset()}) on the same instance — the positions will desync. {@link #readNextFixedLine()}
- * is safe to use independently because it uses row-offset-based {@code readRecordBytes()}.</p>
+ * is safe to use independently because it reads records by row offset.</p>
  *
  * @author mcayanan
  *
@@ -50,6 +50,7 @@ public class RawTableReader extends TableReader {
 
   private static final int READ_BUFFER_SIZE = 8192;
   private byte[] readBuffer = new byte[READ_BUFFER_SIZE];
+  private byte[] fixedRecordBuffer;
   private int bufferPos = 0;
   private int bufferLimit = 0;
 
@@ -218,14 +219,17 @@ public class RawTableReader extends TableReader {
    * @throws IOException
    */
   public String readNextFixedLine() throws IOException {
-	byte[] line = null;
-	int recordLength = this.getAdapter().getRecordLength();
-	long next_row = this.getCurrentRow() + 1;
-
-	if (0 <= this.accessor.getTotalBytesRead() - (next_row * recordLength)) {
-      line = this.accessor.readRecordBytes(next_row, 0, recordLength);
-      this.setCurrentRow(next_row);
+    int recordLength = this.getAdapter().getRecordLength();
+    long nextRow = this.getCurrentRow() + 1;
+    if (0 > this.accessor.getTotalBytesRead() - (nextRow * recordLength)) {
+      return null;
     }
+
+    if (fixedRecordBuffer == null || fixedRecordBuffer.length != recordLength) {
+      fixedRecordBuffer = new byte[recordLength];
+    }
+    byte[] line = this.accessor.readFixedRecordInto(nextRow, fixedRecordBuffer);
+    this.setCurrentRow(nextRow);
     return line == null ? null : new String(line, StandardCharsets.UTF_8);
   }
 
